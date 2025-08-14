@@ -1,71 +1,126 @@
+from django.contrib.auth.models import User
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import status
-from rest_framework.generics import ListCreateAPIView, RetrieveAPIView, UpdateAPIView, GenericAPIView, DestroyAPIView
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
-from apps.common.helpers import EmptySerializer
-from apps.tasks.models import Task, Comment
-from apps.tasks.serializers import CreateTaskSerializer, TaskSerializer, TaskListSerializer, AssignTaskSerializer, \
-    CommentSerializer
+from apps.tasks.models import Comment, Task
+from apps.tasks.serializers import (
+    AssignTaskSerializer,
+    CommentSerializer,
+    CreateTaskSerializer,
+    TaskListSerializer,
+    TaskSerializer,
+)
+from apps.tasks.utils import (
+    send_comment_email,
+    send_task_assigned_email,
+    send_task_completed_email,
+)
 
-from apps.tasks.utils import send_task_assigned_email, send_task_completed_email, send_comment_email
 
-
-class TaskListView(ListCreateAPIView):
-    permission_classes = (AllowAny,)
+class TaskViewSet(viewsets.ModelViewSet):
+    serializer_class = TaskSerializer
+    permission_classes = (IsAuthenticated,)
     queryset = Task.objects.all()
-
-    filter_backends = [DjangoFilterBackend]
+    filter_backends = [DjangoFilterBackend, OrderingFilter, SearchFilter]
     filterset_fields = ['assigned_to', 'status', 'title']
+    search_fields = ['title', 'description']
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(assigned_to=self.request.user)
+        return queryset
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if self.action == 'create':
             return CreateTaskSerializer
-        return TaskListSerializer
+        elif self.action == 'list':
+            return TaskListSerializer
+        elif self.action == 'assign':
+            return AssignTaskSerializer
+        return TaskSerializer
 
     def perform_create(self, serializer):
         serializer.save(assigned_to=self.request.user)
 
+    @action(detail=True, methods=['patch'], permission_classes=[IsAdminUser])
+    def assign(self, request, pk=None):
+        task = self.get_object()
+        user_id = request.data.get('user_id')
 
-class TaskItemView(RetrieveAPIView, DestroyAPIView):
-    serializer_class = TaskSerializer
-    permission_classes = (AllowAny,)
-    queryset = Task.objects.all()
+        if not user_id:
+            return Response(
+                {'detail': 'user_id is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
+        try:
+            user = User.objects.get(id=user_id)
+            task.assigned_to = user
+            task.save()
+            send_task_assigned_email(task)
 
-class AssignTaskView(UpdateAPIView):
-    serializer_class = AssignTaskSerializer
-    permission_classes = (IsAdminUser,)
-    queryset = Task.objects.all()
+            return Response({
+                'detail': 'Task assigned successfully',
+                'task_id': task.id,
+                'assigned_to': user.get_full_name() or user.username
+            })
+        except User.DoesNotExist:
+            return Response(
+                {'detail': 'User not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
 
-    def perform_update(self, serializer):
-        task = serializer.save()
-        assigned_to = task.assigned_to
-        send_task_assigned_email(task)
+    @action(detail=True, methods=['patch'], permission_classes=[IsAuthenticated])
+    def complete(self, request, pk=None):
+        task = self.get_object()
 
+        if task.status == 'completed':
+            return Response(
+                {'detail': 'Task is already completed'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
-class CompleteTaskView(GenericAPIView):
-    serializer_class = EmptySerializer
-    def patch(self, request, pk):
-        task = Task.objects.get(pk=pk)
+        if task.status not in ['open', 'in_progress']:
+            return Response(
+                {'detail': 'Can only complete tasks with status "open" or "in_progress"'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         task.status = 'completed'
         task.save()
         send_task_completed_email(task)
-        return Response({'detail': 'Task completed successfully'}, status=status.HTTP_200_OK)
 
+        return Response({
+            'detail': 'Task completed successfully',
+            'task_id': task.id,
+            'status': task.status
+        })
 
-class CommentListView(ListCreateAPIView):
-    queryset = Comment.objects.all()
+class CommentViewSet(viewsets.ModelViewSet):
     serializer_class = CommentSerializer
+    permission_classes = (IsAuthenticated,)
+    filter_backends = [OrderingFilter]
 
     def get_queryset(self):
-        task_id = self.kwargs['pk']
-        return Comment.objects.filter(task_id=task_id)
+        task_pk = self.kwargs.get('task_pk')
+        if not task_pk:
+            return Comment.objects.none()
+
+        return Comment.objects.filter(task_id=task_pk)
 
     def perform_create(self, serializer):
-        task_id = self.kwargs['pk']
-        serializer.save(task_id=task_id)
+        task_pk = self.kwargs.get('task_pk')
 
-        task = Task.objects.get(pk=task_id)
-        send_comment_email(task)
+        comment = serializer.save(
+            task_id=task_pk,
+            author=self.request.user
+        )
+
+        send_comment_email(comment)
+
+        return comment

@@ -14,10 +14,10 @@ class UserSerializer(serializers.ModelSerializer):
             "password",
         )
 
-    def create(self, validated_data):
-        validated_data['username'] = validated_data.get('email')
-        user = User.objects.create_user(**validated_data)
-        return user
+    def validate_email(self, value):
+        if User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("User with this email already exists.")
+        return value
 
 
 class UserListSerializer(serializers.ModelSerializer):
@@ -29,4 +29,3 @@ class UserListSerializer(serializers.ModelSerializer):
 
     def get_full_name(self, obj):
          return f"{obj.first_name} {obj.last_name}".strip()
-
