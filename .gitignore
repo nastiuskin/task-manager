@@ -10,3 +10,19 @@ wheels/
 .venv
 .env
 
+# IDE settings
+.idea/
+
+# Temporary files
+*.swp
+*.swo
+*.tmp
+*.bak
+*.orig
+*.log
+
+# Logs, databases, media, static files, coverage
+*.sqlite3
+media/
+static/
+coverage/
