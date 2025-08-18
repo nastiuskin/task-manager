@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.db import models
+from django.utils import timezone
 
 
 class Status(models.TextChoices):
@@ -32,6 +33,29 @@ class Task(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class TimeLog(models.Model):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='time_logs'
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='time_logs'
+    )
+    date = models.DateField(default=timezone.now)
+    duration_minutes = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(null=True, blank=True)
+    stopped_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-date']
+
+    def __str__(self):
+        return f"{self.task} - {self.user.username} - {self.duration_minutes}"
 
 
 class Comment(models.Model):
