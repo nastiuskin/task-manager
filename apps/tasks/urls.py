@@ -1,12 +1,16 @@
-from django.urls import path
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+from rest_framework_nested import routers
 
-from apps.tasks.views import TaskListView, TaskItemView, AssignTaskView, CompleteTaskView, CommentListView
+from apps.tasks.views import CommentViewSet, TaskViewSet
+
+router = DefaultRouter()
+router.register(r"tasks", TaskViewSet, basename="task")
+
+comments_router = routers.NestedDefaultRouter(router, r"tasks", lookup="task")
+comments_router.register(r"comments", CommentViewSet, basename="task-comments")
 
 urlpatterns = [
-    path("", TaskListView.as_view(), name="task-list"),
-    path("/<int:pk>", TaskItemView.as_view(), name="task-item"),
-    path("/<int:pk>/assign", AssignTaskView.as_view(), name="assign-task"),
-    path("/<int:pk>/complete", CompleteTaskView.as_view(), name="complete-task"),
-
-    path("/<int:pk>/comments", CommentListView.as_view(), name="comments-list"),
+    path("", include(router.urls)),
+    path("", include(comments_router.urls)),
 ]
