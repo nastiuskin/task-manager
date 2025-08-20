@@ -14,14 +14,15 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path("", SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('schema/', SpectacularAPIView.as_view(), name='schema'),
-    path("users", include("apps.users.urls")),
+    path("admin/", admin.site.urls),
+    path("", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("users/", include("apps.users.urls")),
     path("", include("apps.tasks.urls")),
 ]

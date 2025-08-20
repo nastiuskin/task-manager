@@ -15,19 +15,20 @@ class RegisterUserView(CreateAPIView):
 
     def perform_create(self, serializer):
         data = serializer.validated_data
-        data['username'] = data['email']
+        data["username"] = data["email"]
         user = User.objects.create_user(**data)
         return user
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+
+        user = self.perform_create(serializer)
 
         refresh = RefreshToken.for_user(user)
         tokens = {
-            'refresh': str(refresh),
-            'access': str(refresh.access_token),
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
         }
 
         return Response(tokens)
